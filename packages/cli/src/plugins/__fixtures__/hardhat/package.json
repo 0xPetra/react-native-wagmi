@@ -1,0 +1,7 @@
+{
+  "name": "hardhat-fixture",
+  "private": true,
+  "devDependencies": {
+    "hardhat": "^3.0.0"
+  }
+}

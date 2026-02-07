@@ -1,94 +1,58 @@
-import type { AppProps } from 'next/app'
 import { ThemeProvider } from 'degen'
-import { providers } from 'ethers'
-import Head from 'next/head'
-import {
-  InjectedConnector,
-  Provider,
-  WalletConnectConnector,
-  WalletLinkConnector,
-  chain,
-  defaultChains,
-} from 'wagmi'
+import type { AppProps } from 'next/app'
+import NextScript from 'next/script'
+import * as React from 'react'
 
 import 'nextra-theme-docs/style.css'
-import '../styles/globals.css'
+import '../style.css'
 
-/* eslint-disable import/no-unresolved */
 // https://github.com/import-js/eslint-plugin-import/issues/1868
+// eslint-disable-next-line import/no-unresolved
 import 'degen/styles'
-/* eslint-enable import/no-unresolved */
+import { Providers } from '../components/core'
+import { useFathom } from '../hooks'
+import { encodeBase64 } from '../lib/encode'
 
-const alchemy = process.env.NEXT_PUBLIC_ALCHEMY_ID as string
-const etherscan = process.env.NEXT_PUBLIC_ETHERSCAN_API_KEY as string
-const infuraId = process.env.NEXT_PUBLIC_INFURA_ID as string
-const chains = defaultChains
+const themeKey = 'theme'
 
-type Config = { chainId?: number }
-const connectors = ({ chainId }: Config) => {
-  const rpcUrl =
-    chains.find((x) => x.id === chainId)?.rpcUrls?.[0] ??
-    chain.mainnet.rpcUrls[0]
-  return [
-    new InjectedConnector({ chains }),
-    new WalletConnectConnector({
-      options: {
-        infuraId,
-        qrcode: true,
-      },
-    }),
-    new WalletLinkConnector({
-      options: {
-        appName: 'wagmi',
-        jsonRpcUrl: `${rpcUrl}/${infuraId}`,
-      },
-    }),
-  ]
-}
+function App({ Component, pageProps }: AppProps) {
+  const savedTheme =
+    typeof window !== 'undefined'
+      ? (localStorage.getItem(themeKey) as any)
+      : undefined
+  const defaultMode = ['dark', 'light'].includes(savedTheme)
+    ? savedTheme
+    : 'dark'
 
-const isChainSupported = (chainId?: number) =>
-  chains.some((x) => x.id === chainId)
-const provider = ({ chainId }: Config) =>
-  providers.getDefaultProvider(
-    isChainSupported(chainId) ? chainId : chain.mainnet.id,
-    { alchemy, etherscan, infuraId },
-  )
-const webSocketProvider = ({ chainId }: Config) =>
-  new providers.InfuraWebSocketProvider(
-    isChainSupported(chainId) ? chainId : chain.mainnet.id,
-    infuraId,
-  )
+  const themeScriptSrc = `!function(){try{var d=document.documentElement;var e=localStorage.getItem(${themeKey});if(e){d.setAttribute('data-theme',e.trim())}else{d.setAttribute('data-theme','light');}}catch(t){}}();`
 
-const App = ({ Component, pageProps }: AppProps) => {
+  // We MUST use next/script's `beforeInteractive` strategy to avoid flashing on load.
+  // However, it only accepts the `src` prop, not `dangerouslySetInnerHTML` or `children`
+  // But our script cannot be external because it changes at runtime based on React props
+  // so we trick next/script by passing `src` as a base64 JS script
+  const encodedScript = `data:text/javascript;base64,${encodeBase64(
+    themeScriptSrc,
+  )}`
+
+  const getLayout =
+    (Component as any).getLayout || ((page: React.ReactElement) => page)
+
+  useFathom()
+
   return (
     <>
-      <Provider
-        autoConnect
-        connectorStorageKey="wagmi.wallet"
-        connectors={connectors}
-        provider={provider}
-        webSocketProvider={webSocketProvider}
-      >
-        <ThemeProvider
-          defaultMode={
-            typeof window !== 'undefined'
-              ? (localStorage.getItem('theme') as any)
-              : undefined
-          }
-        >
-          <Component {...pageProps} />
-        </ThemeProvider>
-      </Provider>
+      {/* Set theme directly or load from cookie to prevent flash */}
+      <NextScript
+        id="theme-script"
+        src={encodedScript}
+        strategy="beforeInteractive"
+      />
 
-      <Head>
-        {/* Set theme directly to prevent flash */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `!function(){try{var d=document.documentElement;var e=localStorage.getItem('theme');if(e){d.setAttribute('data-theme',e.trim())}else{d.setAttribute('data-theme','light');}}catch(t){}}();`,
-          }}
-          key="theme-script"
-        />
-      </Head>
+      <Providers>
+        <ThemeProvider defaultMode={defaultMode}>
+          {getLayout(<Component {...pageProps} />)}
+        </ThemeProvider>
+      </Providers>
     </>
   )
 }

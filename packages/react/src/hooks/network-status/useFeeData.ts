@@ -1,100 +1,72 @@
+import type { FetchFeeDataArgs, FetchFeeDataResult } from '@wagmi/core'
+import { fetchFeeData } from '@wagmi/core'
 import * as React from 'react'
-import { BigNumberish, utils } from 'ethers'
-import { FeeData } from '@ethersproject/providers'
-import { Unit } from 'wagmi-private'
 
-import { useProvider } from '../providers'
-import { useCacheBuster } from '../utils'
-import { useBlockNumber } from './useBlockNumber'
+import type { QueryConfig, QueryFunctionArgs } from '../../types'
+import { useChainId, useInvalidateOnBlock, useQuery } from '../utils'
 
-type Config = {
-  /** Units for formatting output */
-  formatUnits?: Unit | number
-  /** Disables fetching */
-  skip?: boolean
+export type UseFeeDataArgs = Partial<FetchFeeDataArgs> & {
   /** Subscribe to changes */
   watch?: boolean
 }
+export type UseFeedDataConfig = QueryConfig<FetchFeeDataResult, Error>
 
-type State = {
-  feeData?: FeeData
-  error?: Error
-  loading?: boolean
+type QueryKeyArgs = Partial<FetchFeeDataArgs>
+type QueryKeyConfig = Pick<UseFeedDataConfig, 'scopeKey'>
+
+function queryKey({
+  chainId,
+  formatUnits,
+  scopeKey,
+}: QueryKeyArgs & QueryKeyConfig) {
+  return [{ entity: 'feeData', chainId, formatUnits, scopeKey }] as const
 }
 
-const initialState: State = {
-  loading: false,
+function queryFn({
+  queryKey: [{ chainId, formatUnits }],
+}: QueryFunctionArgs<typeof queryKey>) {
+  return fetchFeeData({ chainId, formatUnits })
 }
 
-export const useFeeData = ({
+export function useFeeData({
+  cacheTime,
+  chainId: chainId_,
+  enabled = true,
   formatUnits = 'wei',
-  skip,
+  scopeKey,
+  staleTime,
+  suspense,
   watch,
-}: Config = {}) => {
-  const provider = useProvider()
-  const [{ data: blockNumber }] = useBlockNumber({ skip: true, watch })
-  const cacheBuster = useCacheBuster()
-  const [state, setState] = React.useState<State>(initialState)
+  onError,
+  onSettled,
+  onSuccess,
+}: UseFeeDataArgs & UseFeedDataConfig = {}) {
+  const chainId = useChainId({ chainId: chainId_ })
 
-  const getFeeData = React.useCallback(async () => {
-    try {
-      setState((x) => ({ ...x, error: undefined, loading: true }))
-      const feeData = await provider.getFeeData()
-      setState((x) => ({ ...x, feeData, loading: false }))
-      return { data: feeData, error: undefined }
-    } catch (error_) {
-      const error = <Error>error_
-      setState((x) => ({ ...x, error, loading: false }))
-      return { data: undefined, error }
-    }
-  }, [provider])
+  const queryKey_ = React.useMemo(
+    () =>
+      queryKey({
+        chainId,
+        formatUnits,
+        scopeKey,
+      }),
+    [chainId, formatUnits, scopeKey],
+  )
+  const feeDataQuery = useQuery(queryKey_, queryFn, {
+    cacheTime,
+    enabled,
+    staleTime,
+    suspense,
+    onError,
+    onSettled,
+    onSuccess,
+  })
 
-  // Fetch feeData on mount or when chain changes
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (skip) return
+  useInvalidateOnBlock({
+    chainId,
+    enabled: Boolean(enabled && watch),
+    queryKey: queryKey_,
+  })
 
-    let didCancel = false
-    if (didCancel) return
-    getFeeData()
-
-    return () => {
-      didCancel = true
-    }
-  }, [cacheBuster, skip])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (!watch) return
-    if (!blockNumber) return
-    getFeeData()
-  }, [blockNumber])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  const formatted = state.feeData
-    ? {
-        gasPrice: utils.formatUnits(
-          <BigNumberish>state.feeData.gasPrice,
-          formatUnits,
-        ),
-        maxFeePerGas: utils.formatUnits(
-          <BigNumberish>state.feeData.maxFeePerGas,
-          formatUnits,
-        ),
-        maxPriorityFeePerGas: utils.formatUnits(
-          <BigNumberish>state.feeData.maxPriorityFeePerGas,
-          formatUnits,
-        ),
-      }
-    : undefined
-
-  return [
-    {
-      data: state.feeData ? { ...state.feeData, formatted } : undefined,
-      loading: state.loading,
-      error: state.error,
-    },
-    getFeeData,
-  ] as const
+  return feeDataQuery
 }

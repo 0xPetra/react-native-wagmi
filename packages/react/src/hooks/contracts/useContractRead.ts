@@ -1,100 +1,186 @@
+import { replaceEqualDeep } from '@tanstack/react-query'
+import type { ReadContractConfig, ReadContractResult } from '@wagmi/core'
+import { deepEqual, parseContractResult, readContract } from '@wagmi/core'
+import type { Abi } from 'abitype'
 import * as React from 'react'
-import { Overrides, ethers } from 'ethers'
-import { Result } from 'ethers/lib/utils'
 
+import type {
+  PartialBy,
+  QueryConfigWithSelect,
+  QueryFunctionArgs,
+} from '../../types'
 import { useBlockNumber } from '../network-status'
-import { useProvider } from '../providers'
-import { Config as UseContractConfig, useContract } from './useContract'
+import { useChainId, useInvalidateOnBlock, useQuery } from '../utils'
 
-type Config = {
-  args?: any | any[]
-  overrides?: Overrides
-  skip?: boolean
-  watch?: boolean
+export type UseContractReadConfig<
+  TAbi extends Abi | readonly unknown[] = Abi,
+  TFunctionName extends string = string,
+  TSelectData = ReadContractResult<TAbi, TFunctionName>,
+> = PartialBy<
+  ReadContractConfig<TAbi, TFunctionName>,
+  'abi' | 'address' | 'args' | 'functionName'
+> &
+  QueryConfigWithSelect<
+    ReadContractResult<TAbi, TFunctionName>,
+    Error,
+    TSelectData
+  > & {
+    /** If set to `true`, the cache will depend on the block number */
+    cacheOnBlock?: boolean
+    /** Subscribe to changes */
+    watch?: boolean
+  }
+
+type QueryKeyArgs = Omit<ReadContractConfig, 'abi'>
+type QueryKeyConfig = Pick<UseContractReadConfig, 'scopeKey'> & {
+  blockNumber?: number
 }
 
-type State = {
-  response?: Result
-  error?: Error
-  loading?: boolean
-}
-
-const initialState: State = {
-  loading: false,
-}
-
-export const useContractRead = <
-  Contract extends ethers.Contract = ethers.Contract,
->(
-  contractConfig: UseContractConfig,
-  functionName: string,
-  { args, overrides, skip, watch }: Config = {},
-) => {
-  const provider = useProvider()
-  const contract = useContract<Contract>({
-    signerOrProvider: provider,
-    ...contractConfig,
-  })
-  const [{ data: blockNumber }] = useBlockNumber({ skip: true, watch })
-  const [state, setState] = React.useState<State>(initialState)
-
-  const read = React.useCallback(
-    async (config?: {
-      args?: Config['args']
-      overrides?: Config['overrides']
-    }) => {
-      try {
-        const config_ = config ?? { args, overrides }
-        const params = [
-          ...(Array.isArray(config_.args)
-            ? config_.args
-            : config_.args
-            ? [config_.args]
-            : []),
-          ...(config_.overrides ? [config_.overrides] : []),
-        ]
-
-        setState((x) => ({ ...x, loading: true }))
-        const response = (await contract[functionName](...params)) as Result
-        setState((x) => ({ ...x, loading: false, response }))
-        return { data: response, error: undefined }
-      } catch (error_) {
-        const error = <Error>error_
-        setState((x) => ({ ...x, error, loading: false }))
-        return { data: undefined, error }
-      }
-    },
-    [args, contract, functionName, overrides],
-  )
-
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (skip) return
-
-    let didCancel = false
-    if (didCancel) return
-    read({ args, overrides })
-
-    return () => {
-      didCancel = true
-    }
-  }, [args, overrides, skip])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (!watch) return
-    if (!blockNumber) return
-    read({ args, overrides })
-  }, [blockNumber])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
+function queryKey({
+  address,
+  args,
+  blockNumber,
+  chainId,
+  functionName,
+  overrides,
+  scopeKey,
+}: QueryKeyArgs & QueryKeyConfig) {
   return [
     {
-      data: state.response,
-      error: state.error,
-      loading: state.loading,
+      entity: 'readContract',
+      address,
+      args,
+      blockNumber,
+      chainId,
+      functionName,
+      overrides,
+      scopeKey,
     },
-    read,
   ] as const
+}
+
+function queryFn<
+  TAbi extends Abi | readonly unknown[],
+  TFunctionName extends string,
+>({ abi }: { abi?: Abi | readonly unknown[] }) {
+  return async ({
+    queryKey: [{ address, args, chainId, functionName, overrides }],
+  }: QueryFunctionArgs<typeof queryKey>) => {
+    if (!abi) throw new Error('abi is required')
+    if (!address) throw new Error('address is required')
+    return ((await readContract({
+      address,
+      args,
+      chainId,
+      // TODO: Remove cast and still support `Narrow<TAbi>`
+      abi: abi as Abi,
+      functionName,
+      overrides,
+    })) ?? null) as ReadContractResult<TAbi, TFunctionName>
+  }
+}
+
+export function useContractRead<
+  TAbi extends Abi | readonly unknown[],
+  TFunctionName extends string,
+  TSelectData = ReadContractResult<TAbi, TFunctionName>,
+>(
+  {
+    abi,
+    address,
+    args,
+    cacheOnBlock = false,
+    cacheTime,
+    chainId: chainId_,
+    enabled: enabled_ = true,
+    functionName,
+    isDataEqual,
+    onError,
+    onSettled,
+    onSuccess,
+    overrides,
+    scopeKey,
+    select,
+    staleTime,
+    structuralSharing = (oldData, newData) =>
+      deepEqual(oldData, newData)
+        ? oldData
+        : (replaceEqualDeep(oldData, newData) as any),
+    suspense,
+    watch,
+  }: UseContractReadConfig<TAbi, TFunctionName, TSelectData> = {} as any,
+) {
+  const chainId = useChainId({ chainId: chainId_ })
+  const { data: blockNumber } = useBlockNumber({
+    chainId,
+    enabled: watch || cacheOnBlock,
+    scopeKey: watch || cacheOnBlock ? undefined : 'idle',
+    watch,
+  })
+
+  const queryKey_ = React.useMemo(
+    () =>
+      queryKey({
+        address,
+        args,
+        blockNumber: cacheOnBlock ? blockNumber : undefined,
+        chainId,
+        functionName,
+        overrides,
+        scopeKey,
+      } as Omit<ReadContractConfig, 'abi'>),
+    [
+      address,
+      args,
+      blockNumber,
+      cacheOnBlock,
+      chainId,
+      functionName,
+      overrides,
+      scopeKey,
+    ],
+  )
+
+  const enabled = React.useMemo(() => {
+    let enabled = Boolean(enabled_ && abi && address && functionName)
+    if (cacheOnBlock) enabled = Boolean(enabled && blockNumber)
+    return enabled
+  }, [abi, address, blockNumber, cacheOnBlock, enabled_, functionName])
+
+  useInvalidateOnBlock({
+    chainId,
+    enabled: Boolean(enabled && watch && !cacheOnBlock),
+    queryKey: queryKey_,
+  })
+
+  return useQuery(
+    queryKey_,
+    queryFn({
+      // TODO: Remove cast and still support `Narrow<TAbi>`
+      abi: abi as Abi,
+    }),
+    {
+      cacheTime,
+      enabled,
+      isDataEqual,
+      select(data) {
+        const result =
+          abi && functionName
+            ? parseContractResult({
+                // TODO: Remove cast and still support `Narrow<TAbi>`
+                abi: abi as Abi,
+                data,
+                functionName,
+              })
+            : data
+        return select ? select(result) : result
+      },
+      staleTime,
+      structuralSharing,
+      suspense,
+      onError,
+      onSettled,
+      onSuccess,
+    },
+  )
 }

@@ -1,80 +1,86 @@
+import type { ConnectArgs, ConnectResult } from '@wagmi/core'
+import { connect } from '@wagmi/core'
 import * as React from 'react'
-import { Connector } from 'wagmi-private'
 
-import { useContext } from '../../context'
+import { useClient } from '../../context'
+import type { MutationConfig } from '../../types'
+import { useMutation } from '../utils'
 
-type State = {
-  connector?: Connector
-  error?: Error
-  loading: boolean
+export type UseConnectArgs = Partial<ConnectArgs>
+
+export type UseConnectConfig = MutationConfig<ConnectResult, Error, ConnectArgs>
+
+export const mutationKey = (args: UseConnectArgs) =>
+  [{ entity: 'connect', ...args }] as const
+
+const mutationFn = (args: UseConnectArgs) => {
+  const { connector, chainId } = args
+  if (!connector) throw new Error('connector is required')
+  return connect({ connector, chainId })
 }
 
-const initialState: State = {
-  loading: false,
-}
+export function useConnect({
+  chainId,
+  connector,
+  onError,
+  onMutate,
+  onSettled,
+  onSuccess,
+}: UseConnectArgs & UseConnectConfig = {}) {
+  const client = useClient()
 
-export const useConnect = () => {
   const {
-    state: globalState,
-    setState: setGlobalState,
-    setLastUsedConnector,
-  } = useContext()
-  const [state, setState] = React.useState<State>(initialState)
+    data,
+    error,
+    isError,
+    isIdle,
+    isLoading,
+    isSuccess,
+    mutate,
+    mutateAsync,
+    reset,
+    status,
+    variables,
+  } = useMutation(mutationKey({ connector, chainId }), mutationFn, {
+    onError,
+    onMutate,
+    onSettled,
+    onSuccess,
+  })
 
   const connect = React.useCallback(
-    async (connector: Connector) => {
-      try {
-        const activeConnector = globalState?.connector
-        if (connector === activeConnector) return
-
-        setState((x) => ({
-          ...x,
-          loading: true,
-          connector,
-          error: undefined,
-        }))
-        const data = await connector.connect()
-
-        // Update connector globally only after successful connection
-        setGlobalState((x) => ({ ...x, connector, data }))
-        setLastUsedConnector(connector.name)
-        setState((x) => ({ ...x, loading: false }))
-        return { data, error: undefined }
-      } catch (error_) {
-        const error = <Error>error_
-        setState((x) => ({ ...x, connector: undefined, error, loading: false }))
-        return { data: undefined, error }
-      }
+    (args?: Partial<ConnectArgs>) => {
+      return mutate({
+        chainId: args?.chainId ?? chainId,
+        connector: args?.connector ?? connector,
+      } as ConnectArgs)
     },
-    [globalState.connector, setGlobalState, setLastUsedConnector],
+    [chainId, connector, mutate],
   )
 
-  // Keep connector in sync with global connector
-  React.useEffect(() => {
-    let didCancel = false
-    if (didCancel) return
-
-    setState((x) => ({
-      ...x,
-      connector: globalState.connector,
-      error: undefined,
-    }))
-
-    return () => {
-      didCancel = true
-    }
-  }, [globalState.connector])
-
-  return [
-    {
-      data: {
-        connected: !!globalState.data?.account,
-        connector: state.connector,
-        connectors: globalState.connectors,
-      },
-      error: state.error,
-      loading: state.loading,
+  const connectAsync = React.useCallback(
+    (args?: Partial<ConnectArgs>) => {
+      return mutateAsync({
+        chainId: args?.chainId ?? chainId,
+        connector: args?.connector ?? connector,
+      } as ConnectArgs)
     },
+    [chainId, connector, mutateAsync],
+  )
+
+  return {
     connect,
-  ] as const
+    connectAsync,
+    connectors: client.connectors,
+    data,
+    error,
+    isError,
+    isIdle,
+    isLoading,
+    isSuccess,
+    pendingConnector: variables?.connector,
+    reset,
+    status,
+    variables,
+  } as const
 }

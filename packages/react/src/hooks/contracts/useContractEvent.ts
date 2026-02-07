@@ -1,47 +1,85 @@
+import type { WatchContractEventConfig } from '@wagmi/core'
+import type {
+  Abi,
+  AbiEvent,
+  AbiParametersToPrimitiveTypes,
+  ExtractAbiEvent,
+} from 'abitype'
 import * as React from 'react'
-import { ethers } from 'ethers'
 
+import type { PartialBy } from '../../types'
 import { useProvider, useWebSocketProvider } from '../providers'
-import { Config as UseContractConfig, useContract } from './useContract'
+import { useContract } from './useContract'
 
-type Config = {
-  /** Receive only a single event */
-  once?: boolean
-}
+export type UseContractEventConfig<
+  TAbi extends Abi | readonly unknown[] = Abi,
+  TEventName extends string = string,
+> = PartialBy<
+  WatchContractEventConfig<TAbi, TEventName> & GetListener<TAbi, TEventName>,
+  'abi' | 'address' | 'eventName'
+>
 
-export const useContractEvent = <
-  Contract extends ethers.Contract = ethers.Contract,
+export function useContractEvent<
+  TAbi extends Abi | readonly unknown[],
+  TEventName extends string,
 >(
-  /** Contract configuration */
-  contractConfig: UseContractConfig,
-  /** Event name to listen to */
-  eventName: Parameters<Contract['on']>[0],
-  /** Callback function when event is called */
-  listener: Parameters<Contract['on']>[1],
-  { once }: Config = {},
-) => {
-  const provider = useProvider()
-  const webSocketProvider = useWebSocketProvider()
-  const contract = useContract<Contract>({
+  {
+    address,
+    chainId,
+    abi,
+    listener,
+    eventName,
+    once,
+  }: UseContractEventConfig<TAbi, TEventName> = {} as any,
+) {
+  const provider = useProvider({ chainId })
+  const webSocketProvider = useWebSocketProvider({ chainId })
+  const contract = useContract({
+    address,
+    // TODO: Remove cast and still support `Narrow<TAbi>`
+    abi: abi as Abi,
     signerOrProvider: webSocketProvider ?? provider,
-    ...contractConfig,
   })
-  const listenerRef = React.useRef(listener)
-  listenerRef.current = listener
+  const callbackRef = React.useRef(listener)
+  callbackRef.current = listener
 
-  /* eslint-disable react-hooks/exhaustive-deps */
   React.useEffect(() => {
-    const handler = (...event: Array<Parameters<Contract['on']>[1]>) =>
-      listenerRef.current(event)
+    if (!contract || !eventName) return
 
-    const contract_ = <ethers.Contract>(<unknown>ethers.Contract)
-    if (once) contract_.once(eventName, handler)
-    else contract_.on(eventName, handler)
+    const handler = (...event: any[]) =>
+      (callbackRef.current as (...args: readonly unknown[]) => void)(...event)
+
+    if (once) contract.once(eventName, handler)
+    else contract.on(eventName, handler)
 
     return () => {
-      contract_.off(eventName, handler)
-      return
+      contract.off(eventName, handler)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contract, eventName])
-  /* eslint-enable react-hooks/exhaustive-deps */
 }
+
+type GetListener<
+  TAbi extends Abi | readonly unknown[],
+  TEventName extends string,
+  TAbiEvent extends AbiEvent = TAbi extends Abi
+    ? ExtractAbiEvent<TAbi, TEventName>
+    : AbiEvent,
+  TArgs = AbiParametersToPrimitiveTypes<TAbiEvent['inputs']>,
+  FailedToParseArgs =
+    | ([TArgs] extends [never] ? true : false)
+    | (readonly unknown[] extends TArgs ? true : false),
+> = true extends FailedToParseArgs
+  ? {
+      /**
+       * Callback when event is emitted
+       *
+       * Use a [const assertion](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-4.html#const-assertions) on {@link abi} for type inference.
+       */
+      listener: (...args: unknown[]) => void
+    }
+  : {
+      /** Callback when event is emitted */ listener: (
+        ...args: TArgs extends readonly unknown[] ? TArgs : unknown[]
+      ) => void
+    }

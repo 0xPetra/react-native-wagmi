@@ -1,3 +1,4 @@
+export { useEnsAddress } from './useEnsAddress'
 export { useEnsAvatar } from './useEnsAvatar'
-export { useEnsLookup } from './useEnsLookup'
+export { useEnsName } from './useEnsName'
 export { useEnsResolver } from './useEnsResolver'

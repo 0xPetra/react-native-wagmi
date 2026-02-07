@@ -1,59 +1,76 @@
+import type { SignMessageArgs, SignMessageResult } from '@wagmi/core'
+import { signMessage } from '@wagmi/core'
 import * as React from 'react'
-import { Bytes } from 'ethers/lib/utils'
-import { ConnectorNotFoundError, UserRejectedRequestError } from 'wagmi-private'
 
-import { useContext } from '../../context'
+import type { MutationConfig } from '../../types'
+import { useMutation } from '../utils'
 
-export type Config = {
-  /** Message to sign with wallet */
-  message?: Bytes | string
+export type UseSignMessageArgs = Partial<SignMessageArgs>
+
+export type UseSignMessageConfig = MutationConfig<
+  SignMessageResult,
+  Error,
+  SignMessageArgs
+>
+
+export const mutationKey = (args: UseSignMessageArgs) =>
+  [{ entity: 'signMessage', ...args }] as const
+
+const mutationFn = (args: UseSignMessageArgs) => {
+  const { message } = args
+  if (!message) throw new Error('message is required')
+  return signMessage({ message })
 }
 
-type State = {
-  signature?: string
-  error?: Error
-  loading?: boolean
-}
-
-const initialState: State = {
-  loading: false,
-}
-
-export const useSignMessage = ({ message }: Config = {}) => {
+export function useSignMessage({
+  message,
+  onError,
+  onMutate,
+  onSettled,
+  onSuccess,
+}: UseSignMessageArgs & UseSignMessageConfig = {}) {
   const {
-    state: { connector },
-  } = useContext()
-  const [state, setState] = React.useState<State>(initialState)
+    data,
+    error,
+    isError,
+    isIdle,
+    isLoading,
+    isSuccess,
+    mutate,
+    mutateAsync,
+    reset,
+    status,
+    variables,
+  } = useMutation(mutationKey({ message }), mutationFn, {
+    onError,
+    onMutate,
+    onSettled,
+    onSuccess,
+  })
 
   const signMessage = React.useCallback(
-    async (config?: { message?: Config['message'] }) => {
-      try {
-        const config_ = config ?? { message }
-        if (!config_.message) throw new Error('message is required')
-        if (!connector) throw new ConnectorNotFoundError()
-
-        setState((x) => ({ ...x, error: undefined, loading: true }))
-        const signer = await connector.getSigner()
-        const signature = await signer.signMessage(config_.message)
-        setState((x) => ({ ...x, signature, loading: false }))
-        return { data: signature, error: undefined }
-      } catch (error_) {
-        let error: Error = <Error>error_
-        if ((<ProviderRpcError>error_).code === 4001)
-          error = new UserRejectedRequestError()
-        setState((x) => ({ ...x, error, loading: false }))
-        return { data: undefined, error }
-      }
-    },
-    [connector, message],
+    (args?: SignMessageArgs) =>
+      mutate(args || ({ message } as SignMessageArgs)),
+    [message, mutate],
   )
 
-  return [
-    {
-      data: state.signature,
-      error: state.error,
-      loading: state.loading,
-    },
+  const signMessageAsync = React.useCallback(
+    (args?: SignMessageArgs) =>
+      mutateAsync(args || ({ message } as SignMessageArgs)),
+    [message, mutateAsync],
+  )
+
+  return {
+    data,
+    error,
+    isError,
+    isIdle,
+    isLoading,
+    isSuccess,
+    reset,
     signMessage,
-  ] as const
+    signMessageAsync,
+    status,
+    variables,
+  }
 }

@@ -1,23 +1,8 @@
 {
+  "extends": "./tsconfig.base.json",
+  "include": ["scripts/**/*.ts", "vitest.config.ts"],
+  "exclude": [],
   "compilerOptions": {
-    "allowJs": true,
-    "downlevelIteration": true,
-    "esModuleInterop": true,
-    "incremental": true,
-    "isolatedModules": true,
-    "jsx": "react-jsx",
-    "lib": ["es2019", "es2017", "dom"],
-    "module": "commonjs",
-    "moduleResolution": "node",
-    "noEmit": true,
-    "noImplicitAny": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "resolveJsonModule": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "target": "ESNEXT"
-  },
-  "exclude": ["node_modules", "**/dist/**"],
-  "include": ["packages/**/*"]
+    "types": ["@types/bun", "@vitest/browser/providers/playwright"]
+  }
 }

@@ -1,56 +1,86 @@
-import * as React from 'react'
+import { QueryClient } from '@tanstack/react-query'
+import type { RenderHookOptions } from '@testing-library/react'
 import {
-  RenderHookOptions,
-  WrapperComponent,
   renderHook as defaultRenderHook,
-} from '@testing-library/react-hooks'
-import { providers } from 'ethers'
-import {
-  MockConnector,
-  defaultChains,
-  infuraApiKey,
-  wallets,
-} from 'wagmi-testing'
+  waitFor,
+} from '@testing-library/react'
+import * as React from 'react'
 
-import { Provider, ProviderProps } from '../src'
+import { WagmiConfig } from '../src'
+import type { Client } from '../src/client'
+import { setupClient } from './utils'
 
-import '@testing-library/jest-dom/extend-expect'
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Prevent Jest from garbage collecting cache
+      cacheTime: Infinity,
+      // Turn off retries to prevent timeouts
+      retry: false,
+    },
+  },
+  logger: {
+    // eslint-disable-next-line @typescript-eslint/no-empty-function
+    error: () => {},
+    log: console.log,
+    warn: console.warn,
+  },
+})
 
-type Props = ProviderProps & {
+type Props = { client?: Client } & {
   children?:
     | React.ReactElement<any, string | React.JSXElementConstructor<any>>
     | React.ReactNode
 }
-export const wrapper = (props: Props) => {
-  return (
-    <Provider
-      connectors={[
-        new MockConnector({
-          chains: defaultChains,
-          options: {
-            network: 1,
-            privateKey: wallets.ethers1.privateKey,
-          },
-        }),
-      ]}
-      provider={new providers.InfuraProvider(1, infuraApiKey)}
-      {...props}
-    />
-  )
+export function wrapper({
+  client = setupClient({ queryClient }),
+  ...rest
+}: Props = {}) {
+  return <WagmiConfig client={client} {...rest} />
 }
 
-export const renderHook = <TProps, TResult>(
+export function renderHook<TResult, TProps>(
   hook: (props: TProps) => TResult,
   {
     wrapper: wrapper_,
-    ...options
-  }: RenderHookOptions<TProps & ProviderProps> | undefined = {},
-) => {
-  if (wrapper_ == undefined) wrapper_ = wrapper as WrapperComponent<TProps>
-  return defaultRenderHook<TProps, TResult>(hook, {
-    wrapper: wrapper_,
-    ...options,
-  })
+    ...options_
+  }: RenderHookOptions<TProps & { client?: Client }> | undefined = {},
+) {
+  const options: RenderHookOptions<TProps & { client?: Client }> = {
+    ...(wrapper_
+      ? { wrapper: wrapper_ }
+      : {
+          wrapper: (props) => wrapper({ ...props, ...options_?.initialProps }),
+        }),
+    ...options_,
+  }
+
+  queryClient.clear()
+
+  const utils = defaultRenderHook<TResult, TProps>(hook, options)
+  return {
+    ...utils,
+    waitFor: (utils as { waitFor?: typeof waitFor })?.waitFor ?? waitFor,
+  }
 }
 
-export { act as actHook } from '@testing-library/react-hooks'
+export { act, cleanup } from '@testing-library/react'
+export {
+  setupClient,
+  actConnect,
+  actDisconnect,
+  actSwitchNetwork,
+  useAccount,
+  useNetwork,
+} from './utils'
+export {
+  getCrowdfundArgs,
+  getProvider,
+  getSigners,
+  getRandomTokenId,
+  getWebSocketProvider,
+  mirrorCrowdfundContractConfig,
+  mlootContractConfig,
+  wagmiContractConfig,
+  wagmigotchiContractConfig,
+} from '../../core/test'

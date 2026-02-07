@@ -1,51 +1,79 @@
+import type { GetAccountResult, WatchAccountCallback } from '@wagmi/core'
+import { getAccount, getClient } from '@wagmi/core'
 import * as React from 'react'
 
-import { useContext } from '../../context'
-import { useEnsAvatar, useEnsLookup } from '../ens'
+import { useSyncExternalStoreWithTracked } from '../utils'
 
-export type Config = {
-  /** Fetches ENS for connected account */
-  fetchEns?: boolean
+export type UseAccountConfig = {
+  /** Function to invoke when connected */
+  onConnect?({
+    address,
+    connector,
+    isReconnected,
+  }: {
+    address?: GetAccountResult['address']
+    connector?: GetAccountResult['connector']
+    isReconnected: boolean
+  }): void
+  /** Function to invoke when disconnected */
+  onDisconnect?(): void
 }
 
-export const useAccount = ({ fetchEns }: Config = {}) => {
-  const {
-    state: { connector, data },
-    setState,
-  } = useContext()
-  const address = data?.account
-  const [{ data: ens, error: ensError, loading: ensLoading }] = useEnsLookup({
-    address,
-    skip: !fetchEns,
-  })
-  const [{ data: avatar, error: avatarError, loading: avatarLoading }] =
-    useEnsAvatar({
-      addressOrName: ens,
-      skip: !fetchEns || !ens,
-    })
+export function useAccount({ onConnect, onDisconnect }: UseAccountConfig = {}) {
+  const watchAccount = React.useCallback(
+    (callback: WatchAccountCallback) => {
+      const client = getClient()
+      const unsubscribe = client.subscribe(
+        (state) => ({
+          address: state.data?.account,
+          connector: state.connector,
+          status: state.status,
+        }),
+        (curr, prev) => {
+          if (
+            !!onConnect &&
+            prev.status !== 'connected' &&
+            curr.status === 'connected'
+          )
+            onConnect({
+              address: curr.address,
+              connector: curr.connector,
+              isReconnected: prev.status === 'reconnecting',
+            })
 
-  const disconnect = React.useCallback(() => {
-    setState((x) => {
-      x.connector?.disconnect()
-      return { cacheBuster: x.cacheBuster + 1 }
-    })
-  }, [setState])
+          if (
+            !!onDisconnect &&
+            prev.status === 'connected' &&
+            curr.status === 'disconnected'
+          )
+            onDisconnect()
 
-  const error = ensError || avatarError
-  const loading = ensLoading || avatarLoading
+          return callback(getAccount())
+        },
+      )
 
-  return [
-    {
-      data: address
-        ? {
-            address,
-            connector,
-            ens: ens ? { avatar, name: ens } : undefined,
-          }
-        : undefined,
-      error,
-      loading,
+      return unsubscribe
     },
-    disconnect,
-  ] as const
+    [onConnect, onDisconnect],
+  )
+
+  const account = useSyncExternalStoreWithTracked(watchAccount, getAccount)
+
+  // Check for immediate reconnection on mount before subscribe to store
+  // e.g. `previousStatusRef.current === undefined` and `status === 'connected'`
+  const previousStatusRef = React.useRef<GetAccountResult['status']>()
+  const { address, connector, status } = account
+  React.useEffect(() => {
+    if (
+      !!onConnect &&
+      previousStatusRef.current === undefined &&
+      status === 'connected'
+    )
+      onConnect({ address, connector, isReconnected: true })
+
+    previousStatusRef.current = status
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return account
 }

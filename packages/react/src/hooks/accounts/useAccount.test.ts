@@ -1,108 +1,166 @@
-import { actHook, renderHook } from '../../../test'
-import { Config, useAccount } from './useAccount'
-import { useConnect } from './useConnect'
+import { describe, expect, it, vi } from 'vitest'
 
-const useAccountWithConnect = (config: { account?: Config } = {}) => {
-  const account = useAccount(config.account)
-  const connect = useConnect()
-  return { account, connect } as const
+import {
+  act,
+  actConnect,
+  actDisconnect,
+  renderHook,
+  setupClient,
+  useAccount,
+} from '../../../test'
+import type { UseAccountConfig } from './useAccount'
+import { useConnect } from './useConnect'
+import { useDisconnect } from './useDisconnect'
+
+function useAccountWithConnectAndDisconnect(config: UseAccountConfig = {}) {
+  return {
+    account: useAccount(config),
+    connect: useConnect(),
+    disconnect: useDisconnect(),
+  }
 }
 
 describe('useAccount', () => {
-  describe('on mount', () => {
-    it('not connected', async () => {
-      const { result } = renderHook(() => useAccount())
-      expect(result.current[0]).toMatchInlineSnapshot(`
-        {
-          "data": undefined,
-          "error": undefined,
-          "loading": false,
-        }
-      `)
-      expect(result.current[1]).toBeDefined()
-    })
+  describe('mounts', () => {
+    it('is connected', async () => {
+      const utils = renderHook(() => useAccountWithConnectAndDisconnect())
+      const { result, waitFor } = utils
 
-    it('connected', async () => {
-      const { result } = renderHook(() => useAccountWithConnect())
+      await actConnect({ utils })
 
-      await actHook(async () => {
-        const mockConnector = result.current.connect[0].data.connectors[0]
-        await result.current.connect[1](mockConnector)
-      })
-
-      const { data: { connector, ...restData } = {}, ...rest } =
-        result.current.account[0]
-      expect(connector).toBeDefined()
-      expect({ data: restData, ...rest }).toMatchInlineSnapshot(`
-        {
-          "data": {
-            "address": "0x012363D61BDC53D0290A0f25e9C89F8257550FB8",
-            "ens": undefined,
-          },
-          "error": undefined,
-          "loading": false,
-        }
-      `)
-    })
-
-    it('fetches ens', async () => {
-      const { result } = renderHook(() =>
-        useAccountWithConnect({ account: { fetchEns: true } }),
+      await waitFor(() =>
+        expect(result.current.account.isConnected).toBeTruthy(),
       )
 
-      await actHook(async () => {
-        const mockConnector = result.current.connect[0].data.connectors[0]
-        await result.current.connect[1](mockConnector)
+      expect(result.current.account).toMatchInlineSnapshot(`
+        {
+          "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+          "connector": "<MockConnector>",
+          "isConnected": true,
+          "isConnecting": false,
+          "isDisconnected": false,
+          "isReconnecting": false,
+          "status": "connected",
+        }
+      `)
+    })
+
+    it('is not connected', async () => {
+      const client = setupClient()
+      const { result, waitFor } = renderHook(() => useAccount(), {
+        initialProps: { client },
       })
 
-      const { data: { connector, ...restData } = {}, ...rest } =
-        result.current.account[0]
-      expect(connector).toBeDefined()
-      expect({ data: restData, ...rest }).toMatchInlineSnapshot(`
+      await waitFor(() => expect(result.current.isDisconnected).toBeTruthy())
+
+      expect(result.current).toMatchInlineSnapshot(`
         {
-          "data": {
-            "address": "0x012363D61BDC53D0290A0f25e9C89F8257550FB8",
-            "ens": undefined,
-          },
-          "error": undefined,
-          "loading": false,
+          "address": undefined,
+          "connector": undefined,
+          "isConnected": false,
+          "isConnecting": false,
+          "isDisconnected": true,
+          "isReconnecting": false,
+          "status": "disconnected",
         }
       `)
     })
   })
 
-  it('disconnects', async () => {
-    const { result } = renderHook(() => useAccountWithConnect())
+  describe('behavior', () => {
+    it('updates on connect and disconnect', async () => {
+      const utils = renderHook(() => useAccountWithConnectAndDisconnect())
+      const { result, waitFor } = utils
 
-    await actHook(async () => {
-      const mockConnector = result.current.connect[0].data.connectors[0]
-      await result.current.connect[1](mockConnector)
+      await actConnect({ utils })
+
+      await waitFor(() =>
+        expect(result.current.account.isConnected).toBeTruthy(),
+      )
+      expect(result.current.account).toMatchInlineSnapshot(`
+        {
+          "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+          "connector": "<MockConnector>",
+          "isConnected": true,
+          "isConnecting": false,
+          "isDisconnected": false,
+          "isReconnecting": false,
+          "status": "connected",
+        }
+      `)
+
+      await actDisconnect({ utils })
+
+      await waitFor(() =>
+        expect(result.current.account.isDisconnected).toBeTruthy(),
+      )
+      expect(result.current.account).toMatchInlineSnapshot(`
+        {
+          "address": undefined,
+          "connector": undefined,
+          "isConnected": false,
+          "isConnecting": false,
+          "isDisconnected": true,
+          "isReconnecting": false,
+          "status": "disconnected",
+        }
+      `)
     })
 
-    const { data: { connector, ...restData } = {}, ...rest } =
-      result.current.account[0]
-    expect(connector).toBeDefined()
-    expect({ data: restData, ...rest }).toMatchInlineSnapshot(`
-      {
-        "data": {
-          "address": "0x012363D61BDC53D0290A0f25e9C89F8257550FB8",
-          "ens": undefined,
+    it('invokes callbacks on connect and disconnect', async () => {
+      const connectListener = vi.fn()
+      const disconnectListener = vi.fn()
+      const utils = renderHook(() =>
+        useAccountWithConnectAndDisconnect({
+          onConnect: connectListener,
+          onDisconnect: disconnectListener,
+        }),
+      )
+      const { result } = utils
+
+      await actConnect({ utils })
+
+      const { address, connector } = result.current.account
+      expect(disconnectListener).toBeCalledTimes(0)
+      expect(connectListener).toBeCalledTimes(1)
+      expect(connectListener).toBeCalledWith({
+        address,
+        connector,
+        isReconnected: false,
+      })
+
+      await actDisconnect({ utils })
+
+      expect(disconnectListener).toBeCalledTimes(1)
+      expect(connectListener).toBeCalledTimes(1)
+    })
+
+    it('status lifecycle', async () => {
+      const client = setupClient({ autoConnect: true })
+
+      const { result, waitFor } = renderHook(
+        () => useAccountWithConnectAndDisconnect(),
+        {
+          initialProps: { client },
         },
-        "error": undefined,
-        "loading": false,
-      }
-    `)
+      )
 
-    actHook(() => {
-      result.current.account[1]()
+      await act(async () => {
+        result.current.connect.connect({
+          connector: result.current.connect.connectors[0],
+        })
+      })
+
+      await waitFor(() =>
+        expect(result.current.account.isConnecting).toBeTruthy(),
+      )
+      expect(result.current.account.status).toMatchInlineSnapshot(
+        `"connecting"`,
+      )
+      await waitFor(() =>
+        expect(result.current.account.isConnected).toBeTruthy(),
+      )
+      expect(result.current.account.status).toMatchInlineSnapshot(`"connected"`)
     })
-
-    expect(result.current.account[0]).toMatchInlineSnapshot(`
-      {
-        "data": undefined,
-        "error": undefined,
-        "loading": false,
-      }
-    `)
   })
 })

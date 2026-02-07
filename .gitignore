@@ -1,11 +1,13 @@
-*.local
 .DS_Store
-.eslintcache
 .next
+.nuxt
 .pnpm-debug.log*
+cache
+coverage
 dist
 node_modules
 tsconfig.tsbuildinfo
+*.vitest-temp.json
 
 # local env files
 .env
@@ -15,8 +17,30 @@ tsconfig.tsbuildinfo
 .env.production.local
 .envrc
 
-**/generated/
-packages/**/README.md
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
 
-docs/public/*.st
-docs/public/*.toml
+# proxy packages
+packages/cli/config
+packages/cli/plugins
+packages/core/actions
+packages/core/chains
+packages/core/codegen
+packages/core/experimental
+packages/core/internal
+packages/core/query
+packages/react/actions
+packages/react/chains
+packages/react/codegen
+packages/react/connectors
+packages/react/experimental
+packages/react/query
+packages/vue/actions
+packages/vue/chains
+packages/vue/connectors
+packages/vue/nuxt
+packages/vue/query
+packages/svelte/.svelte-kit
+packages/svelte/.output
+
