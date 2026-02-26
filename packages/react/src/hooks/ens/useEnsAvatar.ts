@@ -1,66 +1,51 @@
-import * as React from 'react'
+import type { FetchEnsAvatarArgs, FetchEnsAvatarResult } from '@wagmi/core'
+import { fetchEnsAvatar } from '@wagmi/core'
 
-import { useProvider } from '../providers'
-import { useCacheBuster } from '../utils'
+import type { QueryConfig, QueryFunctionArgs } from '../../types'
+import { useChainId, useQuery } from '../utils'
 
-type Config = {
-  /** Address or ENS name */
-  addressOrName?: string | null
-  /** Disables fetching */
-  skip?: boolean
+export type UseEnsAvatarArgs = Partial<FetchEnsAvatarArgs>
+export type UseEnsLookupConfig = QueryConfig<FetchEnsAvatarResult, Error>
+
+type QueryKeyArgs = UseEnsAvatarArgs
+type QueryKeyConfig = Pick<UseEnsLookupConfig, 'scopeKey'>
+
+function queryKey({
+  address,
+  chainId,
+  scopeKey,
+}: QueryKeyArgs & QueryKeyConfig) {
+  return [{ entity: 'ensAvatar', address, chainId, scopeKey }] as const
 }
 
-type State = {
-  avatar?: string | null
-  error?: Error
-  loading: boolean
+function queryFn({
+  queryKey: [{ address, chainId }],
+}: QueryFunctionArgs<typeof queryKey>) {
+  if (!address) throw new Error('address is required')
+  return fetchEnsAvatar({ address, chainId })
 }
 
-const initialState: State = {
-  loading: false,
-}
+export function useEnsAvatar({
+  address,
+  cacheTime,
+  chainId: chainId_,
+  enabled = true,
+  scopeKey,
+  staleTime = 1_000 * 60 * 60 * 24, // 24 hours
+  suspense,
+  onError,
+  onSettled,
+  onSuccess,
+}: UseEnsAvatarArgs & UseEnsLookupConfig = {}) {
+  const chainId = useChainId({ chainId: chainId_ })
 
-export const useEnsAvatar = ({ addressOrName, skip }: Config = {}) => {
-  const cacheBuster = useCacheBuster()
-  const provider = useProvider()
-  const [state, setState] = React.useState<State>(initialState)
-
-  const getEnsAvatar = React.useCallback(
-    async (config?: { addressOrName: string }) => {
-      try {
-        const config_ = config ?? { addressOrName }
-        if (!config_.addressOrName) throw new Error('addressOrName is required')
-
-        setState((x) => ({ ...x, error: undefined, loading: true }))
-        const avatar = await provider.getAvatar(config_.addressOrName)
-        setState((x) => ({ ...x, avatar, loading: false }))
-        return avatar
-      } catch (error_) {
-        const error = <Error>error_
-        setState((x) => ({ ...x, error, loading: false }))
-        return error
-      }
-    },
-    [addressOrName, provider],
-  )
-
-  // Fetch avatar when deps or chain changes
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (skip || !addressOrName) return
-
-    let didCancel = false
-    if (didCancel) return
-    getEnsAvatar({ addressOrName })
-
-    return () => {
-      didCancel = true
-    }
-  }, [addressOrName, cacheBuster, skip])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  return [
-    { data: state.avatar, loading: state.loading, error: state.error },
-    getEnsAvatar,
-  ] as const
+  return useQuery(queryKey({ address, chainId, scopeKey }), queryFn, {
+    cacheTime,
+    enabled: Boolean(enabled && address && chainId),
+    staleTime,
+    suspense,
+    onError,
+    onSettled,
+    onSuccess,
+  })
 }

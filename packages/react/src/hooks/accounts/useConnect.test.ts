@@ -1,100 +1,597 @@
-import { MockConnector, defaultChains, wallets } from 'wagmi-testing'
+import { MockConnector } from '@wagmi/core/connectors/mock'
+import { describe, expect, it, vi } from 'vitest'
 
-import { actHook, renderHook } from '../../../test'
+import { act, getSigners, renderHook, useAccount } from '../../../test'
+import type { UseConnectArgs, UseConnectConfig } from './useConnect'
 import { useConnect } from './useConnect'
 
+const connector = new MockConnector({
+  options: { signer: getSigners()[0]! },
+})
+
+const connectorFail = new MockConnector({
+  options: {
+    flags: { failConnect: true },
+    signer: getSigners()[0]!,
+  },
+})
+
+function useConnectWithAccount(config: UseConnectArgs & UseConnectConfig = {}) {
+  return {
+    account: useAccount(),
+    connect: useConnect(config),
+  }
+}
+
 describe('useConnect', () => {
-  describe('on mount', () => {
-    it('is not connected', async () => {
-      const { result } = renderHook(() => useConnect())
-      const { data: { connectors, ...restData } = {}, ...rest } =
-        result.current[0]
-      expect(connectors?.length).toEqual(1)
-      expect({ data: restData, ...rest }).toMatchInlineSnapshot(`
-        {
-          "data": {
-            "connected": false,
-            "connector": undefined,
-          },
-          "error": undefined,
-          "loading": false,
-        }
-      `)
-    })
+  describe('configuration', () => {
+    describe('connector', () => {
+      it('connects', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnectWithAccount({ connector }),
+        )
 
-    it('is connected', async () => {
-      const { result } = renderHook(() => useConnect())
+        await act(async () => result.current.connect.connect())
+        await waitFor(() =>
+          expect(
+            result.current.connect.isSuccess &&
+              result.current.account.isConnected,
+          ).toBeTruthy(),
+        )
 
-      await actHook(async () => {
-        const mockConnector = result.current[0].data.connectors[0]
-        await result.current[1](mockConnector)
+        expect(result.current.connect).toMatchInlineSnapshot(`
+          {
+            "connect": [Function],
+            "connectAsync": [Function],
+            "connectors": [
+              "<MockConnector>",
+            ],
+            "data": {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 1,
+                "unsupported": false,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            },
+            "error": null,
+            "isError": false,
+            "isIdle": false,
+            "isLoading": false,
+            "isSuccess": true,
+            "pendingConnector": "<MockConnector>",
+            "reset": [Function],
+            "status": "success",
+            "variables": {
+              "chainId": undefined,
+              "connector": "<MockConnector>",
+            },
+          }
+        `)
+        expect(result.current.account).toMatchInlineSnapshot(`
+          {
+            "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "connector": "<MockConnector>",
+            "isConnected": true,
+            "isConnecting": false,
+            "isDisconnected": false,
+            "isReconnecting": false,
+            "status": "connected",
+          }
+        `)
       })
 
-      const { data: { connector, connectors, ...restData } = {}, ...rest } =
-        result.current[0]
-      expect(connectors?.length).toEqual(1)
-      expect(connector).toBeDefined()
-      expect({ data: restData, ...rest }).toMatchInlineSnapshot(`
-        {
-          "data": {
-            "connected": true,
-          },
-          "error": undefined,
-          "loading": false,
-        }
-      `)
+      it('fails connect', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnectWithAccount({
+            connector: connectorFail,
+          }),
+        )
+
+        await act(async () => {
+          result.current.connect.connect()
+        })
+        await waitFor(() =>
+          expect(
+            result.current.connect.isError &&
+              result.current.account.isDisconnected,
+          ).toBeTruthy(),
+        )
+
+        expect(result.current.connect).toMatchInlineSnapshot(`
+          {
+            "connect": [Function],
+            "connectAsync": [Function],
+            "connectors": [
+              "<MockConnector>",
+            ],
+            "data": undefined,
+            "error": [UserRejectedRequestError: User rejected request],
+            "isError": true,
+            "isIdle": false,
+            "isLoading": false,
+            "isSuccess": false,
+            "pendingConnector": "<MockConnector>",
+            "reset": [Function],
+            "status": "error",
+            "variables": {
+              "chainId": undefined,
+              "connector": "<MockConnector>",
+            },
+          }
+        `)
+        expect(result.current.account).toMatchInlineSnapshot(`
+          {
+            "address": undefined,
+            "connector": undefined,
+            "isConnected": false,
+            "isConnecting": false,
+            "isDisconnected": true,
+            "isReconnecting": false,
+            "status": "disconnected",
+          }
+        `)
+      })
+    })
+
+    it('onSuccess', async () => {
+      const onSuccess = vi.fn()
+      const { result, waitFor } = renderHook(() =>
+        useConnect({ connector, onSuccess }),
+      )
+
+      await act(async () => result.current.connect())
+      await waitFor(() => expect(result.current.isSuccess).toBeTruthy())
+
+      expect(onSuccess).toBeCalledWith(
+        result.current.data,
+        { connector },
+        undefined,
+      )
     })
   })
 
-  describe('connect', () => {
-    it('succeeds', async () => {
-      const { result } = renderHook(() => useConnect())
+  describe('return value', () => {
+    describe('connect', () => {
+      it('uses configuration', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnectWithAccount({
+            connector,
+          }),
+        )
 
-      await actHook(async () => {
-        const mockConnector = result.current[0].data.connectors[0]
-        const res = await result.current[1](mockConnector)
-        if (!res) throw new Error('Never returned')
+        await act(async () => result.current.connect.connect())
+        await waitFor(() =>
+          expect(
+            result.current.connect.isSuccess &&
+              result.current.account.isConnected,
+          ).toBeTruthy(),
+        )
 
-        const { data: { provider, ...rest } = {}, error } = res
-        expect(provider).toBeDefined()
-        expect(error).toBeUndefined()
-        expect(rest).toMatchInlineSnapshot(`
+        expect(result.current.connect).toMatchInlineSnapshot(`
           {
-            "account": "0x012363D61BDC53D0290A0f25e9C89F8257550FB8",
-            "chainId": 1,
+            "connect": [Function],
+            "connectAsync": [Function],
+            "connectors": [
+              "<MockConnector>",
+            ],
+            "data": {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 1,
+                "unsupported": false,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            },
+            "error": null,
+            "isError": false,
+            "isIdle": false,
+            "isLoading": false,
+            "isSuccess": true,
+            "pendingConnector": "<MockConnector>",
+            "reset": [Function],
+            "status": "success",
+            "variables": {
+              "chainId": undefined,
+              "connector": "<MockConnector>",
+            },
+          }
+        `)
+        expect(result.current.account).toMatchInlineSnapshot(`
+          {
+            "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "connector": "<MockConnector>",
+            "isConnected": true,
+            "isConnecting": false,
+            "isDisconnected": false,
+            "isReconnecting": false,
+            "status": "connected",
+          }
+        `)
+      })
+
+      it('uses deferred args', async () => {
+        const { result, waitFor } = renderHook(() => useConnectWithAccount())
+
+        await act(async () => {
+          const mockConnector = result.current.connect.connectors[0]
+          result.current.connect.connect({ connector: mockConnector })
+        })
+        await waitFor(() =>
+          expect(
+            result.current.connect.isSuccess &&
+              result.current.account.isConnected,
+          ).toBeTruthy(),
+        )
+
+        expect(result.current.connect).toMatchInlineSnapshot(`
+          {
+            "connect": [Function],
+            "connectAsync": [Function],
+            "connectors": [
+              "<MockConnector>",
+            ],
+            "data": {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 1,
+                "unsupported": false,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            },
+            "error": null,
+            "isError": false,
+            "isIdle": false,
+            "isLoading": false,
+            "isSuccess": true,
+            "pendingConnector": "<MockConnector>",
+            "reset": [Function],
+            "status": "success",
+            "variables": {
+              "chainId": undefined,
+              "connector": "<MockConnector>",
+            },
+          }
+        `)
+        expect(result.current.account).toMatchInlineSnapshot(`
+          {
+            "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "connector": "<MockConnector>",
+            "isConnected": true,
+            "isConnecting": false,
+            "isDisconnected": false,
+            "isReconnecting": false,
+            "status": "connected",
+          }
+        `)
+      })
+
+      it('connects to unsupported chain', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnectWithAccount({ connector }),
+        )
+
+        await act(async () => {
+          result.current.connect.connect({ chainId: 69 })
+        })
+
+        await waitFor(() =>
+          expect(
+            result.current.connect.isSuccess &&
+              result.current.account.isConnected,
+          ).toBeTruthy(),
+        )
+
+        expect(result.current.connect).toMatchInlineSnapshot(`
+          {
+            "connect": [Function],
+            "connectAsync": [Function],
+            "connectors": [
+              "<MockConnector>",
+            ],
+            "data": {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 69,
+                "unsupported": true,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            },
+            "error": null,
+            "isError": false,
+            "isIdle": false,
+            "isLoading": false,
+            "isSuccess": true,
+            "pendingConnector": "<MockConnector>",
+            "reset": [Function],
+            "status": "success",
+            "variables": {
+              "chainId": 69,
+              "connector": "<MockConnector>",
+            },
+          }
+        `)
+        expect(result.current.account).toMatchInlineSnapshot(`
+          {
+            "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "connector": "<MockConnector>",
+            "isConnected": true,
+            "isConnecting": false,
+            "isDisconnected": false,
+            "isReconnecting": false,
+            "status": "connected",
+          }
+        `)
+      })
+
+      it('connects to supported chain', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnectWithAccount({ connector }),
+        )
+
+        await act(async () => {
+          result.current.connect.connect({ chainId: 5 })
+        })
+
+        await waitFor(() =>
+          expect(
+            result.current.connect.isSuccess &&
+              result.current.account.isConnected,
+          ).toBeTruthy(),
+        )
+
+        expect(result.current.connect).toMatchInlineSnapshot(`
+          {
+            "connect": [Function],
+            "connectAsync": [Function],
+            "connectors": [
+              "<MockConnector>",
+            ],
+            "data": {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 5,
+                "unsupported": false,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            },
+            "error": null,
+            "isError": false,
+            "isIdle": false,
+            "isLoading": false,
+            "isSuccess": true,
+            "pendingConnector": "<MockConnector>",
+            "reset": [Function],
+            "status": "success",
+            "variables": {
+              "chainId": 5,
+              "connector": "<MockConnector>",
+            },
+          }
+        `)
+        expect(result.current.account).toMatchInlineSnapshot(`
+          {
+            "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+            "connector": "<MockConnector>",
+            "isConnected": true,
+            "isConnecting": false,
+            "isDisconnected": false,
+            "isReconnecting": false,
+            "status": "connected",
+          }
+        `)
+      })
+
+      it('fails', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnectWithAccount({
+            connector: connectorFail,
+          }),
+        )
+
+        await act(async () => result.current.connect.connect())
+        await waitFor(() =>
+          expect(
+            result.current.connect.isError &&
+              result.current.account.isDisconnected,
+          ).toBeTruthy(),
+        )
+
+        expect(result.current.connect).toMatchInlineSnapshot(`
+          {
+            "connect": [Function],
+            "connectAsync": [Function],
+            "connectors": [
+              "<MockConnector>",
+            ],
+            "data": undefined,
+            "error": [UserRejectedRequestError: User rejected request],
+            "isError": true,
+            "isIdle": false,
+            "isLoading": false,
+            "isSuccess": false,
+            "pendingConnector": "<MockConnector>",
+            "reset": [Function],
+            "status": "error",
+            "variables": {
+              "chainId": undefined,
+              "connector": "<MockConnector>",
+            },
+          }
+        `)
+        expect(result.current.account).toMatchInlineSnapshot(`
+          {
+            "address": undefined,
+            "connector": undefined,
+            "isConnected": false,
+            "isConnecting": false,
+            "isDisconnected": true,
+            "isReconnecting": false,
+            "status": "disconnected",
           }
         `)
       })
     })
 
-    it('fails', async () => {
-      const { result } = renderHook(() => useConnect(), {
-        initialProps: {
-          connectors: [
-            new MockConnector({
-              chains: defaultChains,
-              options: {
-                flags: {
-                  failConnect: true,
-                },
-                privateKey: wallets.ethers1.privateKey,
-                network: 1,
+    describe('connectAsync', () => {
+      it('uses configuration', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnectWithAccount({ connector }),
+        )
+
+        await act(async () => {
+          const res = await result.current.connect.connectAsync()
+          expect(res).toMatchInlineSnapshot(`
+            {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 5,
+                "unsupported": false,
               },
-            }),
-          ],
-        },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            }
+          `)
+        })
+
+        await waitFor(() =>
+          expect(
+            result.current.connect.isSuccess &&
+              result.current.account.isConnected,
+          ).toBeTruthy(),
+        )
       })
 
-      await actHook(async () => {
-        const mockConnector = result.current[0].data.connectors[0]
-        const res = await result.current[1](mockConnector)
-        expect(res).toMatchInlineSnapshot(`
-          {
-            "data": undefined,
-            "error": [UserRejectedRequestError: User rejected request],
-          }
-        `)
+      it('uses deferred args', async () => {
+        const { result } = renderHook(() => useConnectWithAccount())
+
+        await act(async () => {
+          const mockConnector = result.current.connect.connectors[0]
+          const res = await result.current.connect.connectAsync({
+            connector: mockConnector,
+          })
+          expect(res).toMatchInlineSnapshot(`
+            {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 1,
+                "unsupported": false,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            }
+          `)
+        })
       })
+
+      it('connects to unsupported chain', async () => {
+        const { result, waitFor } = renderHook(() => useConnect({ connector }))
+
+        await act(async () => {
+          const res = await result.current.connectAsync({ chainId: 69 })
+          expect(res).toMatchInlineSnapshot(`
+            {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 69,
+                "unsupported": true,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            }
+          `)
+        })
+
+        await waitFor(() => expect(result.current.isSuccess).toBeTruthy())
+      })
+
+      it('connects to supported chain', async () => {
+        const { result, waitFor } = renderHook(() => useConnect({ connector }))
+
+        await act(async () => {
+          const res = await result.current.connectAsync({ chainId: 5 })
+          expect(res).toMatchInlineSnapshot(`
+            {
+              "account": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+              "chain": {
+                "id": 5,
+                "unsupported": false,
+              },
+              "connector": "<MockConnector>",
+              "provider": "<MockProvider>",
+            }
+          `)
+        })
+
+        await waitFor(() => expect(result.current.isSuccess).toBeTruthy())
+      })
+
+      it('throws error', async () => {
+        const { result, waitFor } = renderHook(() =>
+          useConnect({ connector: connectorFail }),
+        )
+
+        await act(async () => {
+          await expect(
+            result.current.connectAsync(),
+          ).rejects.toThrowErrorMatchingInlineSnapshot(
+            `"User rejected request"`,
+          )
+        })
+
+        await waitFor(() => expect(result.current.isError).toBeTruthy())
+      })
+    })
+  })
+
+  describe('behavior', () => {
+    it('connects to unsupported chain', async () => {
+      const { result, waitFor } = renderHook(() =>
+        useConnect({
+          chainId: 69,
+          connector: new MockConnector({
+            options: {
+              signer: getSigners()[0]!,
+            },
+          }),
+        }),
+      )
+
+      await act(async () => result.current.connect())
+      await waitFor(() => expect(result.current.isSuccess).toBeTruthy())
+      expect(result.current.data?.chain).toMatchInlineSnapshot(`
+        {
+          "id": 69,
+          "unsupported": true,
+        }
+      `)
+    })
+
+    it('connects to a supported chain', async () => {
+      const { result, waitFor } = renderHook(() =>
+        useConnect({
+          chainId: 5,
+          connector: new MockConnector({
+            options: {
+              signer: getSigners()[0]!,
+            },
+          }),
+        }),
+      )
+
+      await act(async () => result.current.connect())
+      await waitFor(() => expect(result.current.isSuccess).toBeTruthy())
+      expect(result.current.data?.chain).toMatchInlineSnapshot(`
+        {
+          "id": 5,
+          "unsupported": false,
+        }
+      `)
     })
   })
 })

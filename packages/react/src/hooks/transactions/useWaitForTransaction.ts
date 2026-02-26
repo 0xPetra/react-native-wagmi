@@ -1,108 +1,87 @@
-import * as React from 'react'
-import {
-  TransactionReceipt,
-  TransactionResponse,
-} from '@ethersproject/providers'
+import type {
+  WaitForTransactionArgs,
+  WaitForTransactionResult,
+} from '@wagmi/core'
+import { waitForTransaction } from '@wagmi/core'
 
-import { useProvider } from '../providers'
+import type { QueryConfig, QueryFunctionArgs } from '../../types'
+import { useChainId, useQuery } from '../utils'
 
-export type Config = {
-  /**
-   * Number of blocks to wait for after transaction is mined
-   * @default 1
-   */
-  confirmations?: number
-  /** Transaction hash to monitor */
-  hash?: string
-  /** Disables fetching */
-  skip?: boolean
-  /*
-   * Maximum amount of time to wait before timing out in milliseconds
-   * @default 0
-   */
-  timeout?: number
-  /** Function resolving to transaction receipt */
-  wait?: TransactionResponse['wait']
-}
+export type UseWaitForTransactionArgs = Partial<WaitForTransactionArgs>
+export type UseWaitForTransactionConfig = QueryConfig<
+  WaitForTransactionResult,
+  Error
+>
 
-type State = {
-  receipt?: TransactionReceipt
-  error?: Error
-  loading?: boolean
-}
+type QueryKeyArgs = Partial<UseWaitForTransactionArgs>
+type QueryKeyConfig = Pick<UseWaitForTransactionConfig, 'scopeKey'>
 
-const initialState: State = {
-  loading: false,
-}
-
-export const useWaitForTransaction = ({
+function queryKey({
   confirmations,
+  chainId,
   hash,
-  skip,
+  scopeKey,
   timeout,
-  wait: wait_,
-}: Config = {}) => {
-  const provider = useProvider()
-  const [state, setState] = React.useState<State>(initialState)
-
-  const wait = React.useCallback(
-    async (config?: {
-      confirmations?: Config['confirmations']
-      hash?: Config['hash']
-      timeout?: Config['timeout']
-      wait?: Config['wait']
-    }) => {
-      try {
-        const config_ = config ?? { confirmations, hash, timeout, wait: wait_ }
-        if (!config_.hash && !config_.wait)
-          throw new Error('hash or wait is required')
-
-        let promise
-        // eslint-disable-next-line testing-library/await-async-utils
-        if (config_.wait) promise = config_.wait(config_.confirmations)
-        else if (config_.hash)
-          promise = provider.waitForTransaction(
-            config_.hash,
-            config_.confirmations,
-            config_.timeout,
-          )
-        else throw new Error('hash or wait is required')
-
-        setState((x) => ({ ...x, loading: true }))
-        const receipt = await promise
-        setState((x) => ({ ...x, loading: false, receipt }))
-        return { data: receipt, error: undefined }
-      } catch (error_) {
-        const error = <Error>error_
-        setState((x) => ({ ...x, error, loading: false }))
-        return { data: undefined, error }
-      }
-    },
-    [wait_, confirmations, hash, timeout, provider],
-  )
-
-  // Fetch balance when deps or chain changes
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (skip || (!hash && !wait_)) return
-
-    let didCancel = false
-    if (didCancel) return
-    // eslint-disable-next-line testing-library/await-async-utils
-    wait({ confirmations, hash, timeout, wait: wait_ })
-
-    return () => {
-      didCancel = true
-    }
-  }, [wait_, hash, skip])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
+}: QueryKeyArgs & QueryKeyConfig) {
   return [
     {
-      data: state.receipt,
-      error: state.error,
-      loading: state.loading,
+      entity: 'waitForTransaction',
+      confirmations,
+      chainId,
+      hash,
+      scopeKey,
+      timeout,
     },
-    wait,
   ] as const
+}
+
+function queryFn({
+  onSpeedUp,
+}: {
+  onSpeedUp?: WaitForTransactionArgs['onSpeedUp']
+}) {
+  return ({
+    queryKey: [{ chainId, confirmations, hash, timeout }],
+  }: QueryFunctionArgs<typeof queryKey>) => {
+    if (!hash) throw new Error('hash is required')
+    return waitForTransaction({
+      chainId,
+      confirmations,
+      hash,
+      onSpeedUp,
+      timeout,
+    })
+  }
+}
+
+export function useWaitForTransaction({
+  chainId: chainId_,
+  confirmations,
+  hash,
+  timeout,
+  cacheTime,
+  enabled = true,
+  scopeKey,
+  staleTime,
+  suspense,
+  onError,
+  onSpeedUp,
+  onSettled,
+  onSuccess,
+}: UseWaitForTransactionArgs & UseWaitForTransactionConfig = {}) {
+  const chainId = useChainId({ chainId: chainId_ })
+
+  return useQuery(
+    queryKey({ chainId, confirmations, hash, scopeKey, timeout }),
+    queryFn({ onSpeedUp }),
+    {
+      cacheTime,
+      enabled: Boolean(enabled && hash),
+      staleTime,
+      suspense,
+      onError,
+      onSettled,
+      onSuccess,
+    },
+  )
 }

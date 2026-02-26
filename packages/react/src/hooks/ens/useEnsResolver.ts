@@ -1,67 +1,46 @@
-import * as React from 'react'
-import { EnsResolver } from '@ethersproject/providers'
+import type { FetchEnsResolverArgs, FetchEnsResolverResult } from '@wagmi/core'
+import { fetchEnsResolver } from '@wagmi/core'
 
-import { useProvider } from '../providers'
-import { useCacheBuster } from '../utils'
+import type { QueryConfig, QueryFunctionArgs } from '../../types'
+import { useChainId, useQuery } from '../utils'
 
-type Config = {
-  /** ENS name */
-  name?: string | null
-  /** Disables fetching */
-  skip?: boolean
-}
+export type UseEnsResolverArgs = Partial<FetchEnsResolverArgs>
+export type UseEnsResolverConfig = QueryConfig<FetchEnsResolverResult, Error>
 
-type State = {
-  error?: Error
-  loading: boolean
-  resolver?: EnsResolver | null
-}
+type QueryKeyArgs = UseEnsResolverArgs
+type QueryKeyConfig = Pick<UseEnsResolverConfig, 'scopeKey'>
 
-const initialState: State = {
-  loading: false,
-}
-
-export const useEnsResolver = ({ name, skip }: Config = {}) => {
-  const cacheBuster = useCacheBuster()
-  const provider = useProvider()
-  const [state, setState] = React.useState<State>(initialState)
-
-  const getEnsResolver = React.useCallback(
-    async (config?: { name: Config['name'] }) => {
-      try {
-        const config_ = config ?? { name }
-        if (!config_.name) throw new Error('name is required')
-
-        setState((x) => ({ ...x, error: undefined, loading: true }))
-        const resolver = await provider.getResolver(config_.name)
-        setState((x) => ({ ...x, loading: false, resolver }))
-        return { data: resolver, error: undefined }
-      } catch (error_) {
-        const error = <Error>error_
-        setState((x) => ({ ...x, error, loading: false }))
-        return { data: undefined, error }
-      }
-    },
-    [name, provider],
-  )
-
-  // Fetch avatar when deps or chain changes
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (skip || !name) return
-
-    let didCancel = false
-    if (didCancel) return
-    getEnsResolver({ name })
-
-    return () => {
-      didCancel = true
-    }
-  }, [name, cacheBuster, skip])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
+function queryKey({ chainId, name, scopeKey }: QueryKeyArgs & QueryKeyConfig) {
   return [
-    { data: state.resolver, loading: state.loading, error: state.error },
-    getEnsResolver,
+    { entity: 'ensResolver', chainId, name, scopeKey, persist: false },
   ] as const
+}
+
+function queryFn({
+  queryKey: [{ chainId, name }],
+}: QueryFunctionArgs<typeof queryKey>) {
+  if (!name) throw new Error('name is required')
+  return fetchEnsResolver({ chainId, name })
+}
+
+export function useEnsResolver({
+  chainId: chainId_,
+  name,
+  enabled = true,
+  scopeKey,
+  suspense,
+  onError,
+  onSettled,
+  onSuccess,
+}: UseEnsResolverArgs & UseEnsResolverConfig = {}) {
+  const chainId = useChainId({ chainId: chainId_ })
+
+  return useQuery(queryKey({ chainId, name, scopeKey }), queryFn, {
+    cacheTime: 0,
+    enabled: Boolean(enabled && chainId && name),
+    suspense,
+    onError,
+    onSettled,
+    onSuccess,
+  })
 }

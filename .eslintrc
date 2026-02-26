@@ -2,24 +2,22 @@
   "root": true,
   "parser": "@typescript-eslint/parser",
   "parserOptions": {
-    "ecmaVersion": 8,
     "sourceType": "module",
-    "ecmaFeatures": {
-      "impliedStrict": true,
-      "experimentalObjectRestSpread": true
-    },
-    "allowImportExportEverywhere": true
+    "project": [
+      "./tsconfig.json",
+      "./references/tsconfig.json",
+      "./docs/tsconfig.json",
+      "./examples/*/tsconfig.json"
+    ]
   },
-  "plugins": ["@typescript-eslint", "import", "jest"],
+  "plugins": ["@typescript-eslint", "import"],
   "extends": [
     "eslint:recommended",
     "plugin:eslint-comments/recommended",
     "plugin:@typescript-eslint/recommended",
-    "plugin:import/errors",
-    "plugin:import/warnings",
+    "plugin:import/recommended",
     "plugin:import/typescript",
     "plugin:react-hooks/recommended",
-    "plugin:jest-dom/recommended",
     "plugin:testing-library/react",
     "plugin:prettier/recommended",
     "prettier"
@@ -27,12 +25,19 @@
   "rules": {
     // `@typescript-eslint`
     // https://github.com/typescript-eslint/typescript-eslint
+    "@typescript-eslint/consistent-type-assertions": "error",
+    "@typescript-eslint/consistent-type-exports": "error",
+    "@typescript-eslint/consistent-type-imports": "error",
     "@typescript-eslint/explicit-module-boundary-types": "off",
     "@typescript-eslint/no-explicit-any": "off",
+    "@typescript-eslint/no-non-null-assertion": "off",
     "@typescript-eslint/no-unused-vars": [
       2,
       {
-        "argsIgnorePattern": "^_"
+        "argsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_",
+        "ignoreRestSiblings": true
       }
     ],
     "@typescript-eslint/no-var-requires": "off",
@@ -42,7 +47,10 @@
       "error",
       {
         "groups": ["external", "internal"],
-        "newlines-between": "always-and-inside-groups"
+        "newlines-between": "always-and-inside-groups",
+        "alphabetize": {
+          "order": "asc"
+        }
       }
     ],
     "sort-imports": [
@@ -56,7 +64,7 @@
   },
   "overrides": [
     {
-      "files": ["*.mdx"],
+      "files": "**/*.mdx/**",
       "extends": ["plugin:mdx/recommended"],
       "rules": {
         "import/no-anonymous-default-export": "off",
@@ -69,6 +77,7 @@
       }
     }
   ],
+  "ignorePatterns": ["CHANGELOG.md", "build", "dist", "node_modules", "**/*.config.js", "**/*.config.mjs"],
   "settings": {
     "import/parsers": {
       "@typescript-eslint/parser": [".ts", ".tsx", ".d.ts"]
@@ -85,7 +94,6 @@
   "env": {
     "es6": true,
     "browser": true,
-    "node": true,
-    "jest": true
+    "node": true
   }
 }

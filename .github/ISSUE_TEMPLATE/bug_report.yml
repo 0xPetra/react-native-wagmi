@@ -1,7 +1,12 @@
 name: Bug Report
 description: File a bug/issue
-title: '[bug] <title>'
+title: 'bug: <title>'
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to fill out this bug report! The more info you provide, the more we can help you. If you are a [Sponsor](https://github.com/sponsors/wagmi-dev?metadata_campaign=gh_issue), your issues are prioritized.
+
   - type: checkboxes
     attributes:
       label: Is there an existing issue for this?
@@ -35,10 +40,17 @@ body:
   - type: textarea
     attributes:
       label: Steps To Reproduce
-      description: |
-        Steps to reproduce the behavior.
+      description: Steps or code snippets to reproduce the behavior.
+    validations:
+      required: false
 
-        Tip: Share your steps or code snippet. A [StackBlitz](https://stackblitz.com) link is also appreciated!
+  - type: input
+    attributes:
+      label: Link to Minimal Reproducible Example (StackBlitz, CodeSandbox, GitHub repo etc.)
+      description: |
+        Please provide a link via [new.wagmi.sh](https://new.wagmi.sh/) or a link to a minimal repository that can reproduce the problem you ran into. `npm create wagmi@latest` can also be used as a starter template.
+        This makes investigating issues and helping you out significantly easier! For most issues, you will likely get asked to provide one so why not add one now :)
+      placeholder: https://new.wagmi.sh/
     validations:
       required: false
 

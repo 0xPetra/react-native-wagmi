@@ -1,143 +1,92 @@
-import { actHook, renderHook } from '../../../test'
-import { useConnect } from './useConnect'
-import { useNetwork } from './useNetwork'
+import { connect } from '@wagmi/core'
+import { describe, expect, it } from 'vitest'
 
-const useNetworkWithConnect = () => {
-  const connect = useConnect()
-  const network = useNetwork()
-  return { connect, network } as const
+import {
+  actConnect,
+  actDisconnect,
+  actSwitchNetwork,
+  renderHook,
+  setupClient,
+  useNetwork,
+} from '../../../test'
+import type { UseConnectArgs, UseConnectConfig } from './useConnect'
+import { useConnect } from './useConnect'
+import { useDisconnect } from './useDisconnect'
+import type {
+  UseSwitchNetworkArgs,
+  UseSwitchNetworkConfig,
+} from './useSwitchNetwork'
+import { useSwitchNetwork } from './useSwitchNetwork'
+
+function useNetworkWithConnectAndDisconnect(
+  config: {
+    connect?: UseConnectArgs & UseConnectConfig
+    switchNetwork?: UseSwitchNetworkArgs & UseSwitchNetworkConfig
+  } = {},
+) {
+  return {
+    connect: useConnect(config.connect),
+    disconnect: useDisconnect(),
+    network: useNetwork(),
+    switchNetwork: useSwitchNetwork(config.switchNetwork),
+  }
 }
 
 describe('useNetwork', () => {
-  describe('on mount', () => {
-    it('not connected', async () => {
-      const { result } = renderHook(() => useNetwork())
-      expect(result.current[0]).toMatchInlineSnapshot(`
-        {
-          "data": {
-            "chain": undefined,
-            "chains": [],
-          },
-          "error": undefined,
-          "loading": false,
-        }
-      `)
-    })
+  describe('mounts', () => {
+    it('is connected', async () => {
+      const client = setupClient()
+      await connect({ connector: client.connectors[0]! })
 
-    it('connected', async () => {
-      const { result } = renderHook(() => useNetworkWithConnect())
-
-      await actHook(async () => {
-        const mockConnector = result.current.connect[0].data.connectors[0]
-        await result.current.connect[1](mockConnector)
+      const { result } = renderHook(() => useNetwork(), {
+        initialProps: { client },
       })
 
-      const { data: { chains, ...restData } = {}, ...rest } =
-        result.current.network[0]
-      expect({ data: restData, ...rest }).toMatchInlineSnapshot(`
-        {
-          "data": {
-            "chain": {
-              "blockExplorers": [
-                {
-                  "name": "Etherscan",
-                  "url": "https://etherscan.io",
-                },
-              ],
-              "id": 1,
-              "name": "Mainnet",
-              "nativeCurrency": {
-                "decimals": 18,
-                "name": "Ether",
-                "symbol": "ETH",
-              },
-              "rpcUrls": [
-                "https://mainnet.infura.io/v3",
-              ],
-              "unsupported": false,
-            },
-          },
-          "error": undefined,
-          "loading": false,
-        }
-      `)
-      expect(chains).toHaveLength(5)
+      const { chain, chains } = result.current
+      expect(chains.length).toBe(2)
+      expect(chain?.id).toBe(1)
+    })
+
+    it('is not connected', async () => {
+      const { result } = renderHook(() => useNetwork())
+
+      const { chain, chains } = result.current
+      expect(chains.length).toBe(0)
+      expect(chain).toBeUndefined()
     })
   })
 
-  it('switchChain', async () => {
-    const { result } = renderHook(() => useNetworkWithConnect())
+  describe('behavior', () => {
+    it('updates on connect and disconnect', async () => {
+      const utils = renderHook(() => useNetworkWithConnectAndDisconnect())
+      const { result } = utils
 
-    await actHook(async () => {
-      const mockConnector = result.current.connect[0].data.connectors[0]
-      await result.current.connect[1](mockConnector)
+      await actConnect({ utils })
+      expect(result.current.network?.chain?.id).toBe(1)
+      await actDisconnect({ utils })
+      expect(result.current.network?.chain).toMatchInlineSnapshot(`undefined`)
     })
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { data: { chains, ...restData } = {}, ...rest } =
-      result.current.network[0]
-    expect({ data: restData, ...rest }).toMatchInlineSnapshot(`
-      {
-        "data": {
-          "chain": {
-            "blockExplorers": [
-              {
-                "name": "Etherscan",
-                "url": "https://etherscan.io",
-              },
-            ],
-            "id": 1,
-            "name": "Mainnet",
-            "nativeCurrency": {
-              "decimals": 18,
-              "name": "Ether",
-              "symbol": "ETH",
-            },
-            "rpcUrls": [
-              "https://mainnet.infura.io/v3",
-            ],
-            "unsupported": false,
-          },
-        },
-        "error": undefined,
-        "loading": false,
-      }
-    `)
+    it('updates on switch network (supported chain)', async () => {
+      const utils = renderHook(() => useNetworkWithConnectAndDisconnect())
+      const { result } = utils
 
-    await actHook(async () => {
-      await result.current.network[1]?.(4)
+      await actConnect({ utils })
+      expect(result.current.network?.chain?.id).toBe(1)
+      await actSwitchNetwork({ utils, chainId: 5 })
+      expect(result.current.network?.chain?.id).toBe(5)
+      expect(result.current.network?.chain?.unsupported).toBe(false)
     })
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { data: { chains: chains2, ...restData2 } = {}, ...rest2 } =
-      result.current.network[0]
-    expect({ data: restData2, ...rest2 }).toMatchInlineSnapshot(`
-      {
-        "data": {
-          "chain": {
-            "blockExplorers": [
-              {
-                "name": "Etherscan",
-                "url": "https://rinkeby.etherscan.io",
-              },
-            ],
-            "id": 4,
-            "name": "Rinkeby",
-            "nativeCurrency": {
-              "decimals": 18,
-              "name": "Rinkeby Ether",
-              "symbol": "rETH",
-            },
-            "rpcUrls": [
-              "https://rinkeby.infura.io/v3",
-            ],
-            "testnet": true,
-            "unsupported": false,
-          },
-        },
-        "error": undefined,
-        "loading": false,
-      }
-    `)
+    it('updates on switch network (unsupported chain)', async () => {
+      const utils = renderHook(() => useNetworkWithConnectAndDisconnect())
+      const { result } = utils
+
+      await actConnect({ utils })
+      expect(result.current.network?.chain?.id).toBe(1)
+      await actSwitchNetwork({ utils, chainId: 69 })
+      expect(result.current.network?.chain?.id).toBe(69)
+      expect(result.current.network?.chain?.unsupported).toBe(true)
+    })
   })
 })

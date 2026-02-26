@@ -1,43 +1,27 @@
+import type { GetContractArgs, GetContractResult } from '@wagmi/core'
+import { getContract } from '@wagmi/core'
+import type { Abi } from 'abitype'
+
 import * as React from 'react'
-import { Contract, ContractInterface, Signer } from 'ethers'
-import { Provider } from '@ethersproject/providers'
 
-export type Config = {
-  /** Contract address or ENS name */
-  addressOrName: string
-  /** Contract interface or ABI */
-  contractInterface: ContractInterface
-  /** Signer or provider to attach to contract */
-  signerOrProvider?: Signer | Provider
-}
+export type UseContractConfig<TAbi extends Abi | readonly unknown[] = Abi> =
+  Partial<Pick<GetContractArgs<TAbi>, 'abi' | 'address'>> & {
+    /** Signer or provider to attach to contract */
+    signerOrProvider?: GetContractArgs['signerOrProvider'] | null
+  }
 
-const getContract = <T = Contract>({
-  addressOrName,
-  contractInterface,
+export function useContract<TAbi extends Abi | readonly unknown[]>({
+  address,
+  abi,
   signerOrProvider,
-}: Config) =>
-  <T>(<unknown>new Contract(addressOrName, contractInterface, signerOrProvider))
-
-export const useContract = <Contract = any>({
-  addressOrName,
-  contractInterface,
-  signerOrProvider,
-}: Config) => {
-  const contractRef = React.useRef(
-    getContract<Contract>({
-      addressOrName,
-      contractInterface,
-      signerOrProvider,
-    }),
-  )
-
-  React.useEffect(() => {
-    contractRef.current = getContract({
-      addressOrName,
-      contractInterface,
-      signerOrProvider,
+}: UseContractConfig<TAbi> = {}) {
+  return React.useMemo<GetContractResult<TAbi> | null>(() => {
+    if (!address || !abi) return null
+    return getContract({
+      address,
+      abi,
+      signerOrProvider:
+        signerOrProvider === null ? undefined : signerOrProvider,
     })
-  }, [addressOrName, contractInterface, signerOrProvider])
-
-  return contractRef.current
+  }, [address, abi, signerOrProvider])
 }

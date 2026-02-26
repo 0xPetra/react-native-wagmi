@@ -1,62 +1,67 @@
+import type { FetchBlockNumberArgs, FetchBlockNumberResult } from '@wagmi/core'
+import { fetchBlockNumber } from '@wagmi/core'
+import { debounce } from '@wagmi/core/internal'
 import * as React from 'react'
 
+import type { QueryConfig, QueryFunctionArgs } from '../../types'
 import { useProvider, useWebSocketProvider } from '../providers'
+import { useChainId, useQuery, useQueryClient } from '../utils'
 
-type Config = {
-  /** Disables fetching */
-  skip?: boolean
+export type UseBlockNumberArgs = Partial<FetchBlockNumberArgs> & {
+  /** Function fires when a new block is created */
+  onBlock?: (blockNumber: number) => void
   /** Subscribe to changes */
   watch?: boolean
 }
+export type UseBlockNumberConfig = QueryConfig<FetchBlockNumberResult, Error>
 
-type State = {
-  blockNumber?: number
-  error?: Error
-  loading?: boolean
+type QueryKeyArgs = Partial<FetchBlockNumberArgs>
+type QueryKeyConfig = Pick<UseBlockNumberConfig, 'scopeKey'>
+
+function queryKey({ chainId, scopeKey }: QueryKeyArgs & QueryKeyConfig) {
+  return [{ entity: 'blockNumber', chainId, scopeKey }] as const
 }
 
-const initialState: State = {
-  loading: false,
+function queryFn({
+  queryKey: [{ chainId }],
+}: QueryFunctionArgs<typeof queryKey>) {
+  return fetchBlockNumber({ chainId })
 }
 
-export const useBlockNumber = ({ skip, watch }: Config = {}) => {
-  const provider = useProvider()
-  const webSocketProvider = useWebSocketProvider()
-  const [state, setState] = React.useState<State>(initialState)
+export function useBlockNumber({
+  cacheTime = 0,
+  chainId: chainId_,
+  enabled = true,
+  scopeKey,
+  staleTime,
+  suspense,
+  watch = false,
+  onBlock,
+  onError,
+  onSettled,
+  onSuccess,
+}: UseBlockNumberArgs & UseBlockNumberConfig = {}) {
+  const chainId = useChainId({ chainId: chainId_ })
+  const provider = useProvider({ chainId })
+  const webSocketProvider = useWebSocketProvider({ chainId })
+  const queryClient = useQueryClient()
 
-  const getBlockNumber = React.useCallback(async () => {
-    try {
-      setState((x) => ({ ...x, error: undefined, loading: true }))
-      const blockNumber = await provider.getBlockNumber()
-      setState((x) => ({ ...x, blockNumber, loading: false }))
-      return { data: blockNumber, error: undefined }
-    } catch (error_) {
-      const error = <Error>error_
-      setState((x) => ({ ...x, error, loading: false }))
-      return { data: undefined, error }
-    }
-  }, [provider])
-
-  /* eslint-disable react-hooks/exhaustive-deps */
   React.useEffect(() => {
-    if (skip) return
+    if (!enabled) return
+    if (!watch && !onBlock) return
 
-    let didCancel = false
-    if (didCancel) return
-    getBlockNumber()
-
-    return () => {
-      didCancel = true
-    }
-  }, [skip])
-  /* eslint-enable react-hooks/exhaustive-deps */
-
-  /* eslint-disable react-hooks/exhaustive-deps */
-  React.useEffect(() => {
-    if (!watch) return
-
-    const listener = (blockNumber: State['blockNumber']) =>
-      setState((x) => ({ ...x, blockNumber }))
+    // We need to debounce the listener as we want to opt-out
+    // of the behavior where ethers emits a "block" event for
+    // every block that was missed in between the `pollingInterval`.
+    // We are setting a wait time of 1 as emitting an event in
+    // ethers takes ~0.1ms.
+    const listener = debounce((blockNumber: number) => {
+      // Just to be safe in case the provider implementation
+      // calls the event callback after .off() has been called
+      if (watch)
+        queryClient.setQueryData(queryKey({ chainId, scopeKey }), blockNumber)
+      if (onBlock) onBlock(blockNumber)
+    }, 1)
 
     const provider_ = webSocketProvider ?? provider
     provider_.on('block', listener)
@@ -64,15 +69,24 @@ export const useBlockNumber = ({ skip, watch }: Config = {}) => {
     return () => {
       provider_.off('block', listener)
     }
-  }, [])
-  /* eslint-enable react-hooks/exhaustive-deps */
+  }, [
+    chainId,
+    scopeKey,
+    onBlock,
+    provider,
+    queryClient,
+    watch,
+    webSocketProvider,
+    enabled,
+  ])
 
-  return [
-    {
-      data: state.blockNumber,
-      error: state.error,
-      loading: state.loading,
-    },
-    getBlockNumber,
-  ] as const
+  return useQuery(queryKey({ scopeKey, chainId }), queryFn, {
+    cacheTime,
+    enabled,
+    staleTime,
+    suspense,
+    onError,
+    onSettled,
+    onSuccess,
+  })
 }
