@@ -1,46 +1,128 @@
 {
   "name": "wagmi",
-  "description": "React Hooks library for Ethereum",
+  "description": "React Hooks for Ethereum",
+  "version": "3.7.6",
   "license": "MIT",
-  "version": "0.0.17",
-  "ethereum": "awkweb.eth",
-  "repository": "tmm/wagmi",
-  "homepage": "https://wagmi-xyz.vercel.app",
-  "sideEffects": false,
-  "main": "dist/wagmi.cjs.js",
-  "module": "dist/wagmi.esm.js",
-  "exports": {
-    "./package.json": "./package.json",
-    ".": {
-      "module": "./dist/wagmi.esm.js",
-      "default": "./dist/wagmi.cjs.js"
-    }
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wevm/wagmi.git",
+    "directory": "packages/react"
+  },
+  "scripts": {
+    "build": "pnpm run build:esm+types",
+    "build:esm+types": "tsc --project tsconfig.build.json --outDir ./dist/esm --declaration --declarationMap --declarationDir ./dist/types",
+    "check:types": "tsgo --noEmit",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo actions chains codegen connectors query tempo",
+    "test:build": "publint --strict && attw --pack --ignore-rules cjs-resolves-to-esm"
   },
   "files": [
-    "/dist"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo",
+    "src/**/*.ts",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-d.ts",
+    "/actions",
+    "/chains",
+    "/codegen",
+    "/connectors",
+    "/query",
+    "/tempo"
   ],
-  "preconstruct": {
-    "entrypoints": [
-      "index.ts"
-    ]
+  "sideEffects": false,
+  "type": "module",
+  "main": "./dist/esm/exports/index.js",
+  "types": "./dist/types/exports/index.d.ts",
+  "typings": "./dist/types/exports/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/exports/index.d.ts",
+      "default": "./dist/esm/exports/index.js"
+    },
+    "./actions": {
+      "types": "./dist/types/exports/actions.d.ts",
+      "default": "./dist/esm/exports/actions.js"
+    },
+    "./chains": {
+      "types": "./dist/types/exports/chains.d.ts",
+      "default": "./dist/esm/exports/chains.js"
+    },
+    "./codegen": {
+      "types": "./dist/types/exports/codegen.d.ts",
+      "default": "./dist/esm/exports/codegen.js"
+    },
+    "./connectors": {
+      "types": "./dist/types/exports/connectors.d.ts",
+      "default": "./dist/esm/exports/connectors.js"
+    },
+    "./query": {
+      "types": "./dist/types/exports/query.d.ts",
+      "default": "./dist/esm/exports/query.js"
+    },
+    "./tempo": {
+      "types": "./dist/types/exports/tempo.d.ts",
+      "default": "./dist/esm/exports/tempo.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "actions": [
+        "./dist/types/exports/actions.d.ts"
+      ],
+      "chains": [
+        "./dist/types/exports/chains.d.ts"
+      ],
+      "codegen": [
+        "./dist/types/exports/codegen.d.ts"
+      ],
+      "connectors": [
+        "./dist/types/exports/connectors.d.ts"
+      ],
+      "query": [
+        "./dist/types/exports/query.d.ts"
+      ],
+      "tempo": [
+        "./dist/types/exports/tempo.d.ts"
+      ]
+    }
   },
   "peerDependencies": {
-    "ethers": "^5.5.1",
-    "react": "^17.0.0"
+    "@tanstack/react-query": ">=5.0.0",
+    "react": ">=18",
+    "typescript": ">=5.9.3",
+    "viem": "2.x"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
   },
   "dependencies": {
-    "@walletconnect/ethereum-provider": "^1.6.6",
-    "@ethersproject/providers": "^5.5.1",
-    "wagmi-private": "0.0.17",
-    "walletlink": "^2.2.8"
+    "@wagmi/connectors": "workspace:*",
+    "@wagmi/core": "workspace:*",
+    "use-sync-external-store": "1.4.0"
   },
   "devDependencies": {
-    "@testing-library/react-hooks": "^7.0.2",
-    "@types/react": "^17.0.0",
-    "@walletconnect/ethereum-provider": "^1.6.6",
-    "ethers": "^5.5.1",
-    "react": "^17.0.0",
-    "walletlink": "^2.2.8",
-    "wagmi-testing": "0.0.17"
-  }
+    "@tanstack/react-query": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@types/use-sync-external-store": "^0.0.6",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "contributors": [
+    "awkweb.eth <t@wevm.dev>",
+    "jxom.eth <j@wevm.dev>"
+  ],
+  "funding": "https://github.com/sponsors/wevm",
+  "keywords": [
+    "wagmi",
+    "react",
+    "hooks",
+    "eth",
+    "ethereum",
+    "dapps",
+    "wallet",
+    "web3"
+  ]
 }

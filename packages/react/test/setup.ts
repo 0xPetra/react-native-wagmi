@@ -1,11 +1,12 @@
-import '@testing-library/jest-dom'
+import { vi } from 'vitest'
 
-import { server } from 'wagmi-testing'
+// Make dates stable across runs
+Date.now = vi.fn(() => new Date(Date.UTC(2023, 1, 1)).valueOf())
 
-// Establish API mocking before all tests.
-beforeAll(() => server.listen())
-// Reset any request handlers that we may add during the tests,
-// so they don't affect other tests.
-afterEach(() => server.resetHandlers())
-// Clean up after the tests are finished.
-afterAll(() => server.close())
+vi.mock('../src/version.ts', () => {
+  return { version: 'x.y.z' }
+})
+
+vi.mock('../../core/src/version.ts', () => {
+  return { version: 'x.y.z' }
+})
